@@ -6,6 +6,7 @@ from datetime import date
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from langgraph.types import Command
 
 from meeting_notes_agent.services.processing_service import ProcessingService
@@ -38,6 +39,8 @@ class StagingWorkflowGraph:
             self.stage = "email_review"
             return {"__interrupt__": [SimpleNamespace(value={"type": "email_review"})]}
         self.stage = "completed"
+        if payload.resume["decision"] != "approve":
+            return dict(self.values)
         self.values["email_sent"] = True
         self.values["email_response"] = {"id": "deterministic-staging-delivery"}
         return dict(self.values)
@@ -69,7 +72,8 @@ def _register_and_login(client, label: str):
     }
 
 
-def test_owner_to_member_staging_workflow(client, monkeypatch):
+@pytest.mark.parametrize("send", [True, False])
+def test_owner_to_member_staging_workflow(client, monkeypatch, send):
     graph = StagingWorkflowGraph()
     monkeypatch.setattr(
         ProcessingService,
@@ -147,13 +151,31 @@ def test_owner_to_member_staging_workflow(client, monkeypatch):
     assert reviewed.status_code == 200
     assert reviewed.json()["next_status"] == "awaiting_email_review"
 
+    # Work can start while the email draft is still awaiting review.
+    pending_task = client.get(
+        f"/api/v1/tasks?meeting_id={meeting['id']}", headers=owner_headers
+    ).json()["tasks"][0]
+    assert client.patch(
+        f"/api/v1/tasks/{pending_task['id']}",
+        headers=owner_headers,
+        json={"status": "in_progress"},
+    ).status_code == 200
+    assert not graph.values["email_sent"]
+    assert client.post(
+        f"/api/v1/meetings/{meeting['id']}/email-review",
+        headers=owner_headers,
+        json={"decision": "approve", "recipient_user_ids": []},
+    ).status_code == 400
     email_reviewed = client.post(
         f"/api/v1/meetings/{meeting['id']}/email-review",
         headers=owner_headers,
-        json={"decision": "approve"},
+        json={"decision": "approve"} if send else {"decision": "reject", "recipient_user_ids": []},
     )
     assert email_reviewed.status_code == 200
-    assert email_reviewed.json()["sent"] is True
+    assert email_reviewed.json()["sent"] is send
+    assert client.get(
+        f"/api/v1/meetings/{meeting['id']}/status", headers=owner_headers
+    ).json()["status"] == "completed"
 
     task_list = client.get(
         f"/api/v1/tasks?meeting_id={meeting['id']}",
@@ -161,6 +183,8 @@ def test_owner_to_member_staging_workflow(client, monkeypatch):
     )
     assert task_list.status_code == 200
     task = task_list.json()["tasks"][0]
+    assert task["id"] == pending_task["id"]
+    assert task["status"] == "in_progress"
     assigned = client.patch(
         f"/api/v1/tasks/{task['id']}",
         headers=owner_headers,
