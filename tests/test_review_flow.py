@@ -159,3 +159,38 @@ def test_cancelled_meeting_stops_graph_nodes(db_session, test_user):
     )
     with pytest.raises(ProcessingCancelled):
         ensure_processing_not_cancelled(state)
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject_no_instructions"])
+def test_email_requires_separate_approval(monkeypatch, decision):
+    """Exercise production graph edges with deterministic providers and no delivery."""
+    import meeting_notes_agent.graph as workflow
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    sent = []
+    for node in (
+        "get_input_node", "check_quota", "transcribe_audio", "clean_transcript",
+        "redact_sensitive_info", "create_pm_tasks", "store_meeting",
+    ):
+        monkeypatch.setattr(workflow, node, lambda state: {})
+    monkeypatch.setattr(workflow, "summarize_meeting_notes", lambda state: {"summary": "Plan"})
+    monkeypatch.setattr(workflow, "draft_email", lambda state: {"email_draft": "Review plan"})
+
+    def record_delivery(state):
+        sent.append(state.email_draft)
+        return {"email_sent": True}
+
+    monkeypatch.setattr(workflow, "send_email_node", record_delivery)
+    monkeypatch.setattr(workflow.settings, "database_url", "sqlite://")
+    monkeypatch.setattr(workflow, "_get_sqlite_checkpointer", InMemorySaver)
+    graph = workflow.build_graph()
+    config = {"configurable": {"thread_id": str(uuid4())}}
+    state = MeetingState(meeting_title="Planning", transcript_text="Review plan.")
+    first = graph.invoke(state.model_dump(), config)
+    assert first["__interrupt__"][0].value["type"] == "human_review"
+    second = graph.invoke(Command(resume={"decision": "approve"}), config)
+    assert second["__interrupt__"][0].value["type"] == "email_review"
+    assert sent == []
+    graph.invoke(Command(resume={"decision": decision}), config)
+    assert sent == (["Review plan"] if decision == "approve" else [])
+    assert not graph.get_state(config).next
