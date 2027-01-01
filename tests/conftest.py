@@ -17,6 +17,8 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = test_database_url
 os.environ["OPENAI_API_KEY"] = "test-key"
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-for-testing-only"
+os.environ["JWT_REFRESH_SECRET_KEY"] = "test-refresh-key-for-testing-only"
+os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LOG_LEVEL"] = "WARNING"
 os.environ.setdefault("DATABASE_POOL_SIZE", "2")
 os.environ.setdefault("DATABASE_MAX_OVERFLOW", "1")
