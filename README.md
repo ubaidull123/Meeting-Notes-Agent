@@ -2,7 +2,7 @@
 
 # Meeting Notes Agent
 
-### Turn every meeting into accountable, reviewable work.
+### From transcript to assigned tasks and reviewed follow-ups
 
 A multi-workspace AI collaboration platform that transforms meeting recordings and transcripts into structured summaries, decisions, insights, tasks, and approved follow-up emails.
 
@@ -17,6 +17,15 @@ A multi-workspace AI collaboration platform that transforms meeting recordings a
 </div>
 
 [![Meeting Notes Agent landing page](docs/images/landing-page.png)](https://meeting-notes-agent-ubaidullah1.vercel.app)
+
+## Try the workflow without provider keys
+
+The [owner-to-member integration test](tests/test_team_e2e.py) registers synthetic
+accounts through FastAPI, creates workspace data and checks which actions a
+member can take. The [review tests](tests/test_review_flow.py) run the LangGraph
+approval paths with simulated model output and a delivery recorder. Approving
+the notes alone does not send the email under the default settings.
+See [Quality checks](#quality-checks) to run both against a disposable database.
 
 ## What it does
 
@@ -105,7 +114,8 @@ The API is served under `/api/v1`. Authenticated tenant requests carry an `X-Tea
 - Python 3.13
 - [uv](https://docs.astral.sh/uv/)
 - Node.js 20+
-- PostgreSQL
+- PostgreSQL 16 or Docker for the database
+- C compiler, Python headers and PostgreSQL client headers (including `pg_config`, provided by `libpq-dev` on Ubuntu)
 - FFmpeg for splitting and transcribing longer recordings
 
 ### 1. Install the backend
@@ -113,10 +123,39 @@ The API is served under `/api/v1`. Authenticated tenant requests carry an `X-Tea
 ```bash
 git clone https://github.com/ubaidull123/Meeting-Notes-Agent.git
 cd Meeting-Notes-Agent
-uv sync --locked
+uv sync --locked --python 3.13 --group test
 ```
 
-Copy `.env.example` to `.env`, then configure the required local values. At minimum, provide a PostgreSQL `DATABASE_URL`, JWT access and refresh secrets, and a credential-encryption key. Provider and email credentials are optional until those integrations are used.
+For a fresh checkout, start a disposable local database and create a private
+configuration file. This Bash example uses Docker only for PostgreSQL. The
+container loses its data when stopped. For an existing PostgreSQL server,
+skip Docker and substitute an empty local database URL.
+
+```bash
+docker run --rm -d --name notes-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_PASSWORD=localonly -e POSTGRES_DB=meetings_test postgres:16
+docker exec notes-db pg_isready -U postgres -d meetings_test
+```
+
+Wait for “accepting connections” before migrating. Run this once from the
+repository root. It refuses to overwrite an existing `.env`.
+
+```bash
+(
+  umask 077
+  set -C
+  {
+    echo 'DATABASE_URL=postgresql://postgres:localonly@localhost:5432/meetings_test'
+    echo 'LANGSMITH_TRACING=false'
+    for key in JWT_SECRET_KEY JWT_REFRESH_SECRET_KEY CREDENTIAL_ENCRYPTION_KEY; do
+      printf '%s=%s\n' "$key" "$(openssl rand -hex 32)"
+    done
+  } > .env
+)
+```
+
+See [the environment template](.env.example) for optional integrations.
+Real processing and delivery require configured providers and may incur costs.
 
 Never commit `.env` or real credentials.
 
@@ -146,23 +185,20 @@ Useful development endpoints:
 ```bash
 cd frontend
 npm ci
-npm run dev
-```
-
-For local development, create `frontend/.env.local` with this public client configuration:
-
-```dotenv
-VITE_API_URL=http://localhost:8000/api/v1
+VITE_API_URL=http://localhost:8000/api/v1 npm run dev
 ```
 
 Then open `http://localhost:5173`.
 
 ## Quality checks
 
-Run the backend suite:
+Use only a disposable database. Tests write fixture data. With the local
+database above migrated, run these commands from the repository root.
 
 ```bash
-uv run pytest
+export TEST_DATABASE_URL=postgresql://postgres:localonly@localhost:5432/meetings_test
+uv run --locked --group test pytest -q tests/test_team_e2e.py tests/test_review_flow.py
+uv run --locked --group test pytest -q
 ```
 
 Run the frontend checks:
