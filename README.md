@@ -6,7 +6,7 @@
 
 A multi-workspace AI collaboration platform that transforms meeting recordings and transcripts into structured summaries, decisions, insights, tasks, and approved follow-up emails.
 
-[**Open the live application →**](https://meeting-notes-agent-ubaidullah1.vercel.app) · [Explore the architecture](#architecture) · [Run locally](#local-development)
+[**Run the local walkthrough**](#try-the-workflow-without-provider-keys) · [Explore the architecture](#architecture) · [Run locally](#local-development)
 
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)
@@ -16,9 +16,32 @@ A multi-workspace AI collaboration platform that transforms meeting recordings a
 
 </div>
 
-[![Meeting Notes Agent landing page](docs/images/landing-page.png)](https://meeting-notes-agent-ubaidullah1.vercel.app)
+![Completed pilot meeting and its assigned task in progress](docs/images/done.svg)
+
+*Signed-in local dashboard with fictional data. The walkthrough uses fixed outputs and simulated usage counts.*
 
 ## Try the workflow without provider keys
+
+After [installing dependencies and migrating the local database](#local-development),
+run the following from the repository root **instead of** the regular API command.
+
+```bash
+uv run --locked --group test python tests/demo_server.py
+```
+
+Start the [frontend](#4-start-the-frontend) in a second terminal. Use only the
+disposable local `meetings_test` database. The demo replaces the processing
+graph with an in-memory test double. It supports the following path only.
+Keep the server running between steps. Neither a model nor an email provider
+is called, and the same example output appears for every transcript.
+
+1. Register a fictional user such as `owner@example.com` and sign in. Open the workspace switcher and create **Orbit Studio**.
+2. Under **Projects**, create **Onboarding pilot**. Open **Meetings** and create **Pilot kickoff** in that project. Select yourself as a participant.
+3. Choose **Paste transcript**, enter “Start with five teams. Prepare the pilot checklist.” and create the meeting.
+4. Choose **Start processing**, then **Review results** and **Submit Approve**. The workflow pauses again for email review.
+5. In **Tasks**, assign the checklist to yourself and select **In progress**. Reopen the meeting and choose **Review email → Skip Email → Submit**. The dashboard should show a completed meeting and one task still in progress.
+
+![Reviewing the synthetic pilot summary before approving the notes](docs/images/review.svg)
 
 The [owner-to-member integration test](tests/test_team_e2e.py) registers synthetic
 accounts through FastAPI, creates workspace data and checks which actions a
@@ -237,11 +260,11 @@ The test suite covers authentication, billing, meeting processing, review and em
 ## Deployment
 
 - The React SPA is deployed to Vercel with its API base URL compiled from `VITE_API_URL`.
-- The FastAPI service runs on Heroku and exposes liveness/readiness endpoints.
+- FastAPI exposes liveness and database readiness endpoints. The hosted API returned HTTP 503 on both `/health` and `/health/ready` during verification. Use the local walkthrough for signed-in features.
 - PostgreSQL schema changes are applied explicitly with `alembic upgrade head`.
 - CORS uses exact frontend origins; application secrets remain server-side.
 
-[Launch Meeting Notes Agent](https://meeting-notes-agent-ubaidullah1.vercel.app)
+[Public landing page (frontend only)](https://meeting-notes-agent-eight.vercel.app)
 
 ## License
 

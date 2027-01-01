@@ -312,9 +312,6 @@ class ProcessingService:
             fields = {
                 "title": ProcessingService._task_title(action_item, index),
                 "description": str(action_item).strip(),
-                "status": TaskStatus.TODO,
-                "priority": TaskPriority.MEDIUM,
-                "labels": ["meeting-action-item"],
             }
             if existing:
                 task_repo.update(existing, **fields)
@@ -324,6 +321,9 @@ class ProcessingService:
                     meeting_id=meeting.id,
                     meeting_title=meeting.title,
                     action_item_index=index,
+                    status=TaskStatus.TODO,
+                    priority=TaskPriority.MEDIUM,
+                    labels=["meeting-action-item"],
                     **fields,
                 )
 
@@ -1143,7 +1143,7 @@ class ProcessingService:
             # attendees. The old delivery fallback remains available for
             # those rows; every structured meeting persists an explicit list.
             selected_user_ids = linked_participants or None
-        if selected_user_ids is not None:
+        if review_data.decision == "approve" and selected_user_ids is not None:
             self._sync_email_recipients(
                 db,
                 meeting=meeting,
@@ -1173,7 +1173,8 @@ class ProcessingService:
                 self._map_state_to_meeting(meeting, result)
                 self._sync_tasks_from_meeting(db, meeting)
                 self._finish_pending_recipient_audit(db, meeting)
-                meeting.status = MeetingStatus.REJECTED if review_data.decision == "reject" else MeetingStatus.COMPLETED
+                # The notes were already approved. Skipping delivery keeps them complete.
+                meeting.status = MeetingStatus.COMPLETED
                 if meeting.status in [MeetingStatus.COMPLETED, MeetingStatus.REJECTED]:
                     self._record_terminal_processing_usage(db, meeting)
 
@@ -1204,7 +1205,10 @@ class ProcessingService:
                 meeting_id=meeting.id,
                 sent=False,
                 response=delivery_response,
-                message=delivery_error or f"Email review {review_data.decision}d",
+                message={
+                    "reject": "Email skipped. No message sent.",
+                    "revise": "Email draft revised. Review before sending.",
+                }.get(review_data.decision, delivery_error or "Email delivery failed."),
             )
 
     def get_meeting_results(self, meeting_id: UUID, user_id: int) -> MeetingResultResponse:

@@ -165,8 +165,15 @@ export function MeetingReviewPage() {
   });
   const submitEmailReview = useMutation({
     mutationFn: (data: EmailReviewRequest) => meetingsApi.submitEmailReview(meetingId, data),
-    onSuccess: response => {
-      if (response.sent) { toast.success(response.message); setIsEmailReviewOpen(false); } else { toast.error(response.message); queryClient.invalidateQueries({ queryKey: ['email-review', activeTeam?.id, meetingId] }); }
+    onSuccess: (response, request) => {
+      if (response.sent || request.decision === 'reject') {
+        toast.success(response.message);
+        setIsEmailReviewOpen(false);
+      } else {
+        if (request.decision === 'revise') toast.success(response.message);
+        else toast.error(response.message);
+        queryClient.invalidateQueries({ queryKey: ['email-review', activeTeam?.id, meetingId] });
+      }
       queryClient.invalidateQueries({ queryKey: ['status', activeTeam?.id, meetingId] }); queryClient.invalidateQueries({ queryKey: meetingKey });
     },
     onError: error => toast.error(formatErrorMessage(error)),
