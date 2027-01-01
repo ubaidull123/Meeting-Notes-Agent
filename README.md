@@ -260,11 +260,11 @@ The test suite covers authentication, billing, meeting processing, review and em
 ## Deployment
 
 - The React SPA is deployed to Vercel with its API base URL compiled from `VITE_API_URL`.
-- FastAPI exposes liveness and database readiness endpoints. The hosted API has not been verified.
+- FastAPI exposes liveness and database readiness endpoints. The hosted API returned HTTP 503 on both `/health` and `/health/ready` during verification. Use the local walkthrough for signed-in features.
 - PostgreSQL schema changes are applied explicitly with `alembic upgrade head`.
 - CORS uses exact frontend origins; application secrets remain server-side.
 
-[Hosted frontend (Vercel sign-in required)](https://meeting-notes-agent-ubaidullah1.vercel.app)
+[Public landing page (frontend only)](https://meeting-notes-agent-eight.vercel.app)
 
 ## License
 
